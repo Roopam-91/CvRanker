@@ -1,0 +1,338 @@
+╔══════════════════════════════════════════════════════════════════════════════╗
+║              CV SORTER — EXECUTION GUIDE FOR EVALUATORS                    ║
+║              CS[02] Capstone Project · IIT Kharagpur · 2026                ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+This guide walks you through setting up and running the CV Sorter project
+from scratch. Follow the steps in order on your first run.
+
+────────────────────────────────────────────────────────────────────────────────
+WHAT THIS PROJECT DOES
+────────────────────────────────────────────────────────────────────────────────
+
+CV Sorter ranks resumes against job descriptions using three independent
+methods and compares them against a human ground truth ranking:
+
+  Arm 1 — BM25      : keyword overlap baseline (no AI)
+  Arm 2 — Embedding : semantic similarity via Sentence-BERT
+  Arm 3 — LLM       : Gemini scores each candidate against an ideal profile
+
+Results are evaluated using Spearman rank correlation (ρ) and displayed in
+an interactive Streamlit web dashboard.
+
+────────────────────────────────────────────────────────────────────────────────
+PREREQUISITES
+────────────────────────────────────────────────────────────────────────────────
+
+  • Python 3.9 or higher
+  • Internet connection (for Gemini API calls and Kaggle dataset download)
+  • A free Gemini API key  →  https://aistudio.google.com/app/apikey
+  • A Kaggle account (free) with API credentials configured
+      → https://www.kaggle.com/settings  →  "Create New Token"
+      → This downloads kaggle.json — place it at:
+          Mac/Linux : ~/.kaggle/kaggle.json
+          Windows   : C:\Users\<YourName>\.kaggle\kaggle.json
+      → Run:  chmod 600 ~/.kaggle/kaggle.json   (Mac/Linux only)
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 1 — SET UP THE ENVIRONMENT
+────────────────────────────────────────────────────────────────────────────────
+
+Open a terminal, navigate to the project folder, then run:
+
+  # Create a virtual environment
+  python -m venv venv
+
+  # Activate it
+  Mac / Linux:   source venv/bin/activate
+  Windows:       venv\Scripts\activate
+
+  # Install all dependencies
+  pip install -r requirements.txt
+
+You should see packages installing. This takes 2–5 minutes on first run.
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 2 — ADD YOUR GEMINI API KEY
+────────────────────────────────────────────────────────────────────────────────
+
+Copy the example environment file and add your key:
+
+  Mac / Linux:   cp .env.example .env
+  Windows:       copy .env.example .env
+
+Open .env in any text editor and set:
+
+  GEMINI_API_KEY=AIzaSy...your_key_here...
+
+Leave all other values in .env as they are. The defaults are correct.
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 3 — RUN INGESTION
+────────────────────────────────────────────────────────────────────────────────
+
+Ingestion downloads the Kaggle resume dataset, extracts structured data from
+each resume and job description using Gemini, generates ideal candidate
+profiles (golden resumes), and stores everything in SQLite and ChromaDB.
+
+  bash ingestion.sh
+
+  OR equivalently:
+
+  python ingest.py
+
+  ┌─ What to expect ────────────────────────────────────────────────────────┐
+  │ • Kaggle dataset downloads automatically (~20 MB, cached after first    │
+  │   run — subsequent runs are instant).                                   │
+  │ • 20 resumes are sampled across 6 categories from the Kaggle dataset.  │
+  │ • Each resume is sent to Gemini for structured extraction. With the     │
+  │   free Gemini tier, this takes roughly 3–5 minutes for 20 resumes      │
+  │   (1 second polite delay between API calls).                            │
+  │ • A golden resume (ideal candidate profile) is generated for each JD.  │
+  │ • All three scoring arms run automatically after ingestion.             │
+  │ • A summary table of all indexed resumes prints at the end.             │
+  └─────────────────────────────────────────────────────────────────────────┘
+
+  To wipe all existing data and re-index from scratch:
+
+  bash ingestion.sh --wipe
+
+  OR:  python ingest.py --wipe
+
+  Note: On subsequent runs, unchanged files are detected via SHA-256 hash
+  and skipped automatically. Only new or modified files are re-processed.
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 4 — VIEW RESULTS IN THE DASHBOARD (Streamlit UI)
+────────────────────────────────────────────────────────────────────────────────
+
+  bash evaluate.sh
+
+  OR equivalently:
+
+  streamlit run app.py
+
+  Then open your browser at:  http://localhost:8501
+
+  ┌─ Dashboard features ────────────────────────────────────────────────────┐
+  │ Rankings tab                                                            │
+  │   • Select a Job Description from the sidebar dropdown.                │
+  │   • Filter by minimum years of experience (slider).                    │
+  │   • Candidates ranked by weighted composite score:                     │
+  │       BM25 × 0.2  +  Embedding × 0.3  +  LLM × 0.5                   │
+  │   • Colour coding:  Green ≥ 7.0  ·  Yellow 4–6.9  ·  Red < 4.0       │
+  │   • Each row shows Fit (why selected) and Gaps (why not ideal).        │
+  │   • Export the full ranked list as CSV using the download button.      │
+  │                                                                         │
+  │ Resume Viewer tab                                                       │
+  │   • Browse any indexed candidate's extracted profile and full text.    │
+  │                                                                         │
+  │ Rerank button (sidebar)                                                 │
+  │   • Re-runs ingestion.  Use this after adding new resumes or JDs.      │
+  └─────────────────────────────────────────────────────────────────────────┘
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 5 — RUN THE SPEARMAN EVALUATION
+────────────────────────────────────────────────────────────────────────────────
+
+This computes Spearman rank correlation (ρ) for each arm against the
+manually curated ground truth and saves charts to data/charts/.
+
+  python evaluate.py
+
+  ┌─ Output ────────────────────────────────────────────────────────────────┐
+  │ • Spearman ρ table printed to terminal (3 JDs × 3 arms).               │
+  │ • Best arm identified per JD.                                           │
+  │ • Top 5 shortlisted and bottom 5 rejected candidates per JD.           │
+  │ • Failure cases: where embedding fails but LLM rescues.                │
+  │ • Charts saved to data/charts/:                                         │
+  │     evaluation.png          — heatmap + bar chart across all JDs       │
+  │     candidates_jd_it.png    — all candidates vs IT Engineer JD         │
+  │     candidates_jd_consultant.png                                        │
+  │     candidates_jd_hr.png                                                │
+  │     candidates_jd_databricks.png                                        │
+  └─────────────────────────────────────────────────────────────────────────┘
+
+────────────────────────────────────────────────────────────────────────────────
+RUNNING INDIVIDUAL STEPS
+────────────────────────────────────────────────────────────────────────────────
+
+Each step can be run independently if needed:
+
+  python ingest.py            # Ingest only (JDs + Kaggle + resumes/ folder)
+  python score_bm25.py        # Re-run BM25 scoring only
+  python score_embedding.py   # Re-run embedding scoring only
+  python score_llm.py         # Re-run LLM scoring only
+  python evaluate.py          # Re-run evaluation and regenerate charts
+
+  Full pipeline at once:
+  python main.py              # ingest → score all arms → evaluate
+
+  python main.py --wipe           # wipe all data, then full pipeline
+  python main.py --skip-ingest    # skip ingest, re-score + evaluate only
+  python main.py --only-ingest    # ingest only, no scoring
+
+────────────────────────────────────────────────────────────────────────────────
+HOW TO ADD A NEW JOB DESCRIPTION
+────────────────────────────────────────────────────────────────────────────────
+
+1. Go to the  job_descriptions/  folder.
+
+2. Copy the template file:
+
+     Mac / Linux:   cp job_descriptions/_template.txt job_descriptions/jd_myrole.txt
+     Windows:       copy job_descriptions\_template.txt job_descriptions\jd_myrole.txt
+
+3. Open jd_myrole.txt in any text editor and fill it in. Example:
+
+     ┌──────────────────────────────────────────────────────────────┐
+     │ Data Engineer                                                │
+     │                                                              │
+     │ We are looking for a Data Engineer to build and maintain     │
+     │ our data pipelines and cloud infrastructure.                 │
+     │                                                              │
+     │ Required: Python, SQL, Apache Spark, Airflow, AWS or GCP.   │
+     │ Experience with dbt, data modelling, and ETL design.         │
+     │                                                              │
+     │ Minimum 3 years of experience.                               │
+     │                                                              │
+     │ Required Skills: Python, SQL, Spark, Airflow, AWS, dbt       │
+     │ Minimum Years Experience: 3                                  │
+     └──────────────────────────────────────────────────────────────┘
+
+4. The filename stem becomes the JD identifier:
+     jd_myrole.txt  →  jd_id = "jd_myrole"
+
+5. Files starting with underscore (_template.txt) are always ignored.
+
+6. Re-run ingestion to index the new JD:
+
+     bash ingestion.sh
+
+   Gemini will extract the title and skills automatically.
+   A golden resume (ideal candidate profile) will be generated for it.
+   All scoring arms will re-run against the new JD.
+
+Accepted formats:  .txt  and  .pdf
+
+────────────────────────────────────────────────────────────────────────────────
+HOW TO ADD NEW RESUMES (beyond the Kaggle dataset)
+────────────────────────────────────────────────────────────────────────────────
+
+1. Place your resume file(s) — .txt or .pdf — into the  resumes/  folder.
+
+     Example:  resumes/John_Doe_Resume.pdf
+               resumes/jane_smith.txt
+
+2. Re-run ingestion:
+
+     bash ingestion.sh
+
+   Each new file is automatically detected, sent to Gemini for extraction,
+   embedded, and stored alongside the Kaggle resumes.
+
+3. The new candidates immediately appear in the Streamlit dashboard and
+   are included in all scoring arms.
+
+  ┌─ Notes ─────────────────────────────────────────────────────────────────┐
+  │ • If you modify an existing resume file, the SHA-256 hash changes and   │
+  │   it is automatically re-indexed on the next ingestion run.             │
+  │ • If you delete a file from resumes/, it is NOT removed from the        │
+  │   database — run  python ingest.py --wipe  to do a clean re-index.     │
+  │ • The candidate name is extracted from the resume text by Gemini.       │
+  │   If it cannot be determined, the filename stem is used as the name.    │
+  └─────────────────────────────────────────────────────────────────────────┘
+
+────────────────────────────────────────────────────────────────────────────────
+PROJECT FOLDER STRUCTURE
+────────────────────────────────────────────────────────────────────────────────
+
+  CvRanker/
+  │
+  ├── job_descriptions/          ← Add new JD .txt or .pdf files here
+  │   ├── _template.txt          ← Copy this to create a new JD
+  │   ├── jd_it.txt
+  │   ├── jd_consultant.txt
+  │   ├── jd_hr.txt
+  │   └── jd_databricks.txt
+  │
+  ├── resumes/                   ← Add extra resume .txt or .pdf files here
+  │   └── Roopam_Samal_1.pdf
+  │
+  ├── data/                      ← Created automatically on first run
+  │   ├── capstone.db            ← SQLite database (resumes, scores, JDs)
+  │   ├── chroma/                ← ChromaDB vector store
+  │   ├── charts/                ← Evaluation charts (PNG)
+  │   └── golden_resumes/        ← Ideal candidate profiles per JD
+  │
+  ├── config.py                  ← All paths, model names, sampling config
+  ├── ingest.py                  ← Ingestion pipeline
+  ├── storage.py                 ← SQLite + ChromaDB helpers
+  ├── score_bm25.py              ← Arm 1: BM25 keyword baseline
+  ├── score_embedding.py         ← Arm 2: Sentence-BERT cosine similarity
+  ├── score_llm.py               ← Arm 3: Gemini LLM scoring
+  ├── evaluate.py                ← Spearman ρ evaluation + charts
+  ├── app.py                     ← Streamlit UI
+  ├── main.py                    ← Full pipeline runner
+  │
+  ├── ingestion.sh               ← Shell shortcut for  python ingest.py
+  ├── evaluate.sh                ← Shell shortcut to launch Streamlit UI
+  ├── requirements.txt           ← Python dependencies
+  ├── .env.example               ← Copy to .env and add your Gemini API key
+  └── EXECUTION.txt              ← This file
+
+────────────────────────────────────────────────────────────────────────────────
+TROUBLESHOOTING
+────────────────────────────────────────────────────────────────────────────────
+
+  "GEMINI_API_KEY not set"
+      → Open .env and confirm GEMINI_API_KEY=AIza... is present.
+        Make sure you ran  cp .env.example .env  first.
+
+  Kaggle download fails
+      → Confirm kaggle.json is at ~/.kaggle/kaggle.json with chmod 600.
+        Check your Kaggle account is verified (email confirmation required).
+
+  "No resumes found. Run ingest.py first."
+      → Run  python ingest.py  before running any score_*.py script.
+
+  "No golden resume found for JD"
+      → The golden resume was not generated. Re-run  python ingest.py
+        (it will pick up any missing golden resumes automatically).
+
+  Streamlit port already in use
+      → Run:  streamlit run app.py --server.port 8502
+        Or kill the existing process:  pkill -f "streamlit run app.py"
+
+  Gemini rate limit / quota error
+      → The free Gemini tier has per-minute limits. The 1-second delay
+        between API calls handles this. If you hit a hard quota, wait
+        60 seconds and re-run — already-indexed files are skipped.
+
+  Changes to a JD or resume file not picked up
+      → If you edited an already-indexed file, run  python ingest.py
+        The SHA-256 hash will detect the change and re-index it.
+      → If changes are still not picked up, run  python ingest.py --wipe
+
+────────────────────────────────────────────────────────────────────────────────
+QUICK REFERENCE — COMMANDS AT A GLANCE
+────────────────────────────────────────────────────────────────────────────────
+
+  FIRST-TIME SETUP
+    python -m venv venv && source venv/bin/activate
+    pip install -r requirements.txt
+    cp .env.example .env          # then add GEMINI_API_KEY
+
+  NORMAL WORKFLOW
+    bash ingestion.sh             # ingest + score (skips unchanged files)
+    bash evaluate.sh              # launch Streamlit UI at localhost:8501
+    python evaluate.py            # Spearman evaluation + charts
+
+  ADDING CONTENT
+    → New JD     : drop .txt/.pdf into job_descriptions/  then  bash ingestion.sh
+    → New Resume : drop .txt/.pdf into resumes/           then  bash ingestion.sh
+
+  FULL RESET
+    python ingest.py --wipe       # wipe all data and re-index everything
+
+────────────────────────────────────────────────────────────────────────────────

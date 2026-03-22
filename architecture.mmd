@@ -1,0 +1,89 @@
+flowchart TD
+
+    %% ── INGESTION FLOW ────────────────────────────────────────────────────────
+
+    subgraph INGEST_FLOW["🟦 INGESTION FLOW"]
+        direction TB
+
+        subgraph INPUT["Input Sources"]
+            A["📁 job_descriptions/\n(.txt / .pdf)"]
+            B["📦 Kaggle Dataset\nsnehaanbhawal/resume-dataset"]
+            C["📁 resumes/\n(.txt / .pdf)"]
+        end
+
+        subgraph INGEST["ingest.py"]
+            D{"SHA-256\nHash Check"}
+            E["Gemini API\nResume Extraction\n(name · skills · years_exp\nrole_category · summary)"]
+            F["Gemini API\nJD Extraction\n(title · required_skills\nmin_years)"]
+            G["Gemini API\nGolden Resume Generation\n(Ideal Candidate Profile\nper JD)"]
+            SKIP["Skip\n(unchanged)"]
+        end
+
+        subgraph STORAGE["Storage Layer"]
+            H[("SQLite · capstone.db\n───────────────\nresumes\njob_descriptions\ngolden_resumes\nfile_hashes\nscore_cache")]
+            I[("ChromaDB\nVector Store\nHNSW cosine")]
+            J["data/golden_resumes/\n{jd_id}.txt"]
+        end
+
+        A -->|"read file"| D
+        B -->|"download CSV"| D
+        C -->|"read file"| D
+        D -->|"new / changed resume"| E
+        D -->|"new / changed JD"| F
+        D -->|"unchanged"| SKIP
+        F -->|"trigger"| G
+        E -->|"write extracted resume"| H
+        E -->|"write embedding"| I
+        F -->|"write JD"| H
+        G -->|"write golden profile"| J
+        G -->|"write record"| H
+    end
+
+    %% ── READ / EVALUATION FLOW ────────────────────────────────────────────────
+
+    subgraph EVAL_FLOW["🟩 READ / EVALUATION FLOW"]
+        direction TB
+
+        subgraph SCORING["Scoring Arms  (read resumes + JDs → write scores)"]
+            K["score_bm25.py\nArm 1 · BM25Okapi\nKeyword Baseline\nskills boosted 3×\nnormalised 0–10"]
+            L["score_embedding.py\nArm 2 · Sentence-BERT\nall-MiniLM-L6-v2\nCosine Similarity\nscaled 0–10"]
+            M["score_llm.py\nArm 3 · Gemini / Ollama\nAbsolute Scoring vs\nGolden Resume\n0–10 + fit/gaps"]
+        end
+
+        subgraph EVAL["Evaluation & Output"]
+            N["evaluate.py\nSpearman ρ vs Ground Truth\nShortlist · Reject · Failure Cases"]
+            O["app.py · Streamlit UI\nWeighted Score\nBM25×0.2 · Emb×0.3 · LLM×0.5\nFilter · Export CSV"]
+            P["data/charts/\nevaluation.png\ncandidates_{jd}.png"]
+        end
+
+        H2[("SQLite · capstone.db\n(read resumes · JDs\ngolden_resumes · scores)")]
+        J2["data/golden_resumes/\n{jd_id}.txt"]
+
+        H2 -->|"load resumes + JDs"| K
+        H2 -->|"load resumes + JDs"| L
+        H2 -->|"load resumes + JDs"| M
+        J2 -->|"load golden profile"| M
+
+        K -->|"write scores"| H2
+        L -->|"write scores"| H2
+        M -->|"write scores"| H2
+
+        H2 -->|"load scores"| N
+        H2 -->|"load scores"| O
+        N -->|"save charts"| P
+    end
+
+    %% ── CROSS-FLOW LINK ───────────────────────────────────────────────────────
+    STORAGE -->|"populated by ingestion\nread by evaluation"| H2
+
+    %% ── STYLES ────────────────────────────────────────────────────────────────
+    style INGEST_FLOW fill:#EBF3FB,stroke:#1F497D,stroke-width:2px,color:#1F497D
+    style EVAL_FLOW   fill:#EBF7EE,stroke:#177576,stroke-width:2px,color:#177576
+    style INPUT       fill:#D6E8F7,stroke:#1F497D,stroke-width:1px
+    style INGEST      fill:#C9DFF5,stroke:#1F497D,stroke-width:1px
+    style STORAGE     fill:#BED5F0,stroke:#1F497D,stroke-width:1px
+    style SCORING     fill:#C3EDD6,stroke:#177576,stroke-width:1px
+    style EVAL        fill:#AADFC4,stroke:#177576,stroke-width:1px
+
+    style D  fill:#FFF3CD,stroke:#BF8B00,color:#333
+    style SKIP fill:#F8D7DA,stroke:#C0392B,color:#333

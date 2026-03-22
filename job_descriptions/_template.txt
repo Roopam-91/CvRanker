@@ -1,0 +1,15 @@
+# JD Template — copy this file, rename it (without leading underscore), and fill in your details.
+# Files starting with underscore (_) are ignored by the ingest pipeline.
+
+<Job Title>
+
+<2-3 sentence overview of the role and team>
+
+Required: <skill 1>, <skill 2>, <skill 3>, ...
+Experience with <domain/tool/platform>.
+<Any other requirements>.
+
+Minimum <N> years of experience.
+
+Required Skills: <Skill 1>, <Skill 2>, <Skill 3>
+Minimum Years Experience: <N>

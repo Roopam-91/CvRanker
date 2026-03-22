@@ -1,0 +1,13 @@
+Senior Software / IT Engineer
+
+We are hiring a Senior Software Engineer with strong experience in software
+development, system design, and IT infrastructure.
+
+Required: Java or Python, SQL, REST APIs, Linux, networking fundamentals.
+Experience with cloud platforms (AWS/Azure/GCP), CI/CD pipelines, and agile
+development. Strong debugging and problem-solving skills.
+
+Minimum 4 years of industry experience.
+
+Required Skills: Java, Python, SQL, Linux, REST API, AWS, CI/CD, Agile
+Minimum Years Experience: 4

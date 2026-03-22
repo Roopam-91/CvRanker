@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CV Sorter — Architecture Diagram</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #F5F7FA;
+      color: #1a1a2e;
+      padding: 32px 24px 48px;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 32px;
+    }
+    header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      color: #1F497D;
+      letter-spacing: -0.3px;
+    }
+    header p {
+      margin-top: 6px;
+      font-size: 13px;
+      color: #6c7a8d;
+    }
+
+    .legend {
+      display: flex;
+      justify-content: center;
+      gap: 28px;
+      margin-bottom: 28px;
+      flex-wrap: wrap;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: #444;
+    }
+    .legend-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+
+    .diagram-wrapper {
+      background: #ffffff;
+      border-radius: 12px;
+      box-shadow: 0 2px 16px rgba(0,0,0,0.08);
+      padding: 36px 24px;
+      overflow-x: auto;
+    }
+
+    .mermaid {
+      display: flex;
+      justify-content: center;
+    }
+
+    /* Force SVG to scale cleanly */
+    .mermaid svg {
+      max-width: 100%;
+      height: auto;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>CV Sorter — System Architecture</h1>
+    <p>CS[02] Capstone &nbsp;·&nbsp; IIT Kharagpur &nbsp;·&nbsp; 2026</p>
+  </header>
+
+  <div class="legend">
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#1F497D;"></div>
+      <span><strong>Ingestion Flow</strong> — write path (ingest.py)</span>
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#177576;"></div>
+      <span><strong>Evaluation Flow</strong> — read/score/output path</span>
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#BF8B00;"></div>
+      <span>Decision node</span>
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#C0392B;"></div>
+      <span>Skip (unchanged file)</span>
+    </div>
+  </div>
+
+  <div class="diagram-wrapper">
+    <div class="mermaid">
+%%{
+  init: {
+    "theme": "base",
+    "themeVariables": {
+      "primaryColor":       "#D6E8F7",
+      "primaryTextColor":   "#1a1a2e",
+      "primaryBorderColor": "#1F497D",
+      "lineColor":          "#555",
+      "secondaryColor":     "#C3EDD6",
+      "tertiaryColor":      "#EBF3FB",
+      "fontSize":           "14px",
+      "fontFamily":         "-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    }
+  }
+}%%
+flowchart TD
+
+  %% ── INGESTION FLOW ─────────────────────────────────────────────────────────
+
+  subgraph INGEST_FLOW["  🟦  INGESTION FLOW  —  ingest.py write path  "]
+    direction TB
+
+    subgraph INPUT["Input Sources"]
+      A["📁 job_descriptions/\n.txt / .pdf files"]
+      B["📦 Kaggle Dataset\nsnehaanbhawal/resume-dataset\n2,484 resumes · 24 categories"]
+      C["📁 resumes/\n.txt / .pdf files\n(local uploads)"]
+    end
+
+    subgraph INGEST_PROC["ingest.py — Processing"]
+      D{"SHA-256\nHash Check"}
+      SKIP["⛔ Skip\n(file unchanged)"]
+      E["🤖 Gemini API\nResume Extraction\nname · skills · years_exp\nrole_category · summary"]
+      F["🤖 Gemini API\nJD Extraction\ntitle · required_skills\nmin_years"]
+      G["🤖 Gemini API\nGolden Resume Generation\nIdeal Candidate Profile\nper Job Description"]
+    end
+
+    subgraph STORAGE["Storage Layer  (written during ingestion)"]
+      H[("🗄 SQLite · capstone.db\n────────────────────\nresumes\njob_descriptions\ngolden_resumes\nfile_hashes\nscore_cache")]
+      I[("🔷 ChromaDB\nVector Store\nHNSW · cosine")]
+      J["📄 data/golden_resumes/\n{jd_id}.txt\none file per JD"]
+    end
+
+    A -->|"read"| D
+    B -->|"download CSV"| D
+    C -->|"read"| D
+
+    D -->|"new / changed resume"| E
+    D -->|"new / changed JD"| F
+    D -->|"unchanged"| SKIP
+
+    F -->|"triggers after JD saved"| G
+
+    E -->|"write extracted fields"| H
+    E -->|"write embedding vector"| I
+    F -->|"write JD record"| H
+    G -->|"write golden profile text"| J
+    G -->|"write file path record"| H
+  end
+
+  %% ── EVALUATION / READ FLOW ─────────────────────────────────────────────────
+
+  subgraph EVAL_FLOW["  🟩  READ / EVALUATION FLOW  —  score · rank · visualise  "]
+    direction TB
+
+    subgraph SCORING["Scoring Arms  —  read resumes + JDs,  write scores to score_cache"]
+      K["📊 score_bm25.py\nArm 1 · BM25Okapi\nKeyword Baseline\nskills boosted 3×\nnormalised 0 – 10"]
+      L["📐 score_embedding.py\nArm 2 · Sentence-BERT\nall-MiniLM-L6-v2\nCosine Similarity · 0 – 10\nJD text capped 300 chars"]
+      M["🤖 score_llm.py\nArm 3 · Gemini / Ollama\nAbsolute scoring vs\nGolden Resume\n0 – 10 + fit · gaps"]
+    end
+
+    subgraph OUTPUT["Evaluation & Output"]
+      N["📈 evaluate.py\nSpearman ρ vs Ground Truth\nShortlist · Reject\nFailure Case Analysis"]
+      O["🖥 app.py · Streamlit UI\nWeighted Score\nBM25×0.2 · Emb×0.3 · LLM×0.5\nFilter by exp · Export CSV"]
+      P["🖼 data/charts/\nevaluation.png\ncandidates_{jd_id}.png"]
+    end
+
+    DB2[("🗄 SQLite · capstone.db\n────────────────────\nread: resumes · JDs\nread: golden_resumes\nwrite: score_cache")]
+    GR2["📄 data/golden_resumes/\n{jd_id}.txt"]
+
+    DB2 -->|"load all resumes + JDs"| K
+    DB2 -->|"load all resumes + JDs"| L
+    DB2 -->|"load all resumes + JDs"| M
+    GR2 -->|"load ideal profile"| M
+
+    K -->|"write BM25 scores"| DB2
+    L -->|"write embedding scores"| DB2
+    M -->|"write LLM scores + reasons"| DB2
+
+    DB2 -->|"load score_cache"| N
+    DB2 -->|"load score_cache"| O
+    N  -->|"save PNG charts"| P
+  end
+
+  %% ── BRIDGE ─────────────────────────────────────────────────────────────────
+  STORAGE -->|"Ingestion writes storage.\nEvaluation reads from it."| DB2
+
+  %% ── NODE STYLES ────────────────────────────────────────────────────────────
+  style INGEST_FLOW  fill:#EBF3FB,stroke:#1F497D,stroke-width:2px,color:#1F497D
+  style EVAL_FLOW    fill:#EBF7EE,stroke:#177576,stroke-width:2px,color:#177576
+
+  style INPUT        fill:#D0E5F7,stroke:#1F497D,stroke-width:1.5px,color:#1a1a2e
+  style INGEST_PROC  fill:#BDD8F2,stroke:#1F497D,stroke-width:1.5px,color:#1a1a2e
+  style STORAGE      fill:#A8C8EC,stroke:#1F497D,stroke-width:1.5px,color:#1a1a2e
+
+  style SCORING      fill:#BDE8CE,stroke:#177576,stroke-width:1.5px,color:#1a1a2e
+  style OUTPUT       fill:#A3DEB8,stroke:#177576,stroke-width:1.5px,color:#1a1a2e
+
+  style D    fill:#FFF3CD,stroke:#BF8B00,stroke-width:2px,color:#333
+  style SKIP fill:#F8D7DA,stroke:#C0392B,stroke-width:1.5px,color:#C0392B
+    </div>
+  </div>
+
+</body>
+</html>
